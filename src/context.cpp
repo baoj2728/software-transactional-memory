@@ -1,11 +1,16 @@
 #include "stm/detail/context.hpp"
 
-#include<atomic>
+#include <atomic>
 #include <stdexcept>
 
 namespace stm::detail {
 
 thread_local TransactionContext* active_transaction = nullptr;
+
+TransactionContext& thread_context() {
+    thread_local TransactionContext ctx;
+    return ctx;
+}
 
 std::mutex& fallback_mutex() {
     static std::mutex mutex;
@@ -35,7 +40,7 @@ void TransactionContext::begin() {
 
 bool TransactionContext::commit() {
     auto release_locks = [&]() {
-        for (auto& [key, value] : write_set_) {
+        for (auto& value : write_set_) {
             if (value.lock_acquired) {
                 value.lock_acquired = false;
                 value.target->version_lock_.fetch_and(~uint64_t{1});
@@ -43,7 +48,7 @@ bool TransactionContext::commit() {
         }
     };
 
-    for (auto& [address, entry] : write_set_) {
+    for (auto& entry : write_set_) {
         if (!entry.publish) {
             release_locks();
             throw std::logic_error("Missing publish function");
@@ -64,12 +69,18 @@ bool TransactionContext::commit() {
     }
 
     const uint64_t commit_version = write_set_.empty() ? 0 : global_version_clock().fetch_add(1) + 1;
-    
+
     for (auto& [address, old_version] : read_set_) {
         std::uint64_t state = address->version_lock_.load();
         std::uint64_t new_version = state >> 1;
         bool locked = state & 1ULL;
-        bool locked_by_us = write_set_.find(address) != write_set_.end();
+        bool locked_by_us = false;
+        for (const auto& entry : write_set_) {
+            if (entry.target == address) {
+                locked_by_us = true;
+                break;
+            }
+        }
 
         if (new_version != old_version || (locked && !locked_by_us)) {
             release_locks();
@@ -77,21 +88,21 @@ bool TransactionContext::commit() {
         }
     }
 
-    for (auto& [address, entry] : write_set_) {
+    for (auto& entry : write_set_) {
         entry.publish();
     }
-    for (auto& [address, entry] : write_set_) {
+    for (auto& entry : write_set_) {
         entry.target->version_lock_.store(commit_version << 1);
         entry.lock_acquired = false;
     }
-    
+
     abort();
     return true;
 }
 
 void TransactionContext::abort() noexcept {
     auto release_locks = [&]() {
-        for (auto& [key, value] : write_set_) {
+        for (auto& value : write_set_) {
             if (value.lock_acquired) {
                 value.lock_acquired = false;
                 value.target->version_lock_.fetch_and(~uint64_t{1});

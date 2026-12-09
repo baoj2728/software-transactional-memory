@@ -2,12 +2,40 @@
 
 #include "stm/atomic.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
 
 namespace stm {
+
+namespace detail {
+
+inline void backoff(std::uint32_t aborts) noexcept {
+    thread_local std::uint32_t rng = 0x9e3779b9u ^ static_cast<std::uint32_t>(
+        std::hash<std::thread::id>{}(std::this_thread::get_id()));
+    rng ^= rng << 13;
+    rng ^= rng >> 17;
+    rng ^= rng << 5;
+
+    const std::uint32_t shift = aborts < 10 ? aborts : 10;
+    const std::uint32_t max_spins = 16u << shift;
+    const std::uint32_t spins = rng & (max_spins - 1);
+
+    if (aborts >= 8) {
+        std::this_thread::yield();
+        return;
+    }
+    for (std::uint32_t i = 0; i < spins; ++i) {
+#if defined(__x86_64__) || defined(_M_X64)
+        __builtin_ia32_pause();
+#endif
+    }
+}
+
+}  // namespace detail
 
 template <typename Fn>
 void atomic_run(Fn&& body) {
@@ -18,8 +46,10 @@ void atomic_run(Fn&& body) {
         throw std::logic_error("nested STM transactions are not supported");
     }
 
+    detail::TransactionContext& tx = detail::thread_context();
+    std::uint32_t aborts = 0;
+
     while (true) {
-        detail::TransactionContext tx;
         tx.begin();
         detail::ActiveTransactionGuard scope(tx);
         try {
@@ -32,6 +62,7 @@ void atomic_run(Fn&& body) {
             tx.abort();
             throw;
         }
+        detail::backoff(++aborts);
     }
 }
 

@@ -52,7 +52,6 @@ public:
         return *this;
     }
 
-
 private:
     friend class detail::TransactionContext;
     std::atomic<T> value_;
@@ -60,9 +59,10 @@ private:
 
 template <typename T>
 T detail::TransactionContext::read(const stm::atomic<T>& variable) {
-    const auto it = write_set_.find(&variable);
-    if (it != write_set_.end()) {
-        return std::any_cast<T>(it->second.buffered_value);
+    for (const auto& entry : write_set_) {
+        if (entry.target == &variable) {
+            return std::any_cast<T>(entry.buffered_value);
+        }
     }
 
     uint64_t before = variable.version_lock_.load();
@@ -74,7 +74,7 @@ T detail::TransactionContext::read(const stm::atomic<T>& variable) {
     if ((before >> 1) > start_version_) {
         throw detail::TransactionConflict{};
     }
-    
+
     const T value = variable.value_.load();
     uint64_t after = variable.version_lock_.load();
 
@@ -82,10 +82,19 @@ T detail::TransactionContext::read(const stm::atomic<T>& variable) {
         throw detail::TransactionConflict{};
     }
 
-    auto [read_it, inserted] = read_set_.try_emplace(&variable, before >> 1);
-
-    if (!inserted && read_it->second != (before >> 1)) {
-        throw detail::TransactionConflict{};
+    const uint64_t version = before >> 1;
+    bool found = false;
+    for (const auto& [addr, ver] : read_set_) {
+        if (addr == &variable) {
+            if (ver != version) {
+                throw detail::TransactionConflict{};
+            }
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        read_set_.emplace_back(&variable, version);
     }
 
     return value;
@@ -93,8 +102,15 @@ T detail::TransactionContext::read(const stm::atomic<T>& variable) {
 
 template <typename T>
 void detail::TransactionContext::write(stm::atomic<T>& variable, T value) {
-    write_set_.insert_or_assign(
-        &variable,
+    for (auto& entry : write_set_) {
+        if (entry.target == &variable) {
+            entry.buffered_value = value;
+            entry.publish = [&variable, value]() noexcept { variable.value_.store(value); };
+            return;
+        }
+    }
+
+    write_set_.push_back(
         detail::PendingWrite{
             &variable,
             std::any(value),

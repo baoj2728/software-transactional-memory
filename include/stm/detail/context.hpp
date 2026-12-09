@@ -5,7 +5,8 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
-#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace stm {
 template <typename T>
@@ -52,12 +53,15 @@ public:
 
 private:
     std::uint64_t start_version_{0};
-    std::unordered_map<const VariableBase*, std::uint64_t> read_set_;
-    std::unordered_map<const VariableBase*, PendingWrite> write_set_;
+    std::vector<std::pair<const VariableBase*, std::uint64_t>> read_set_;
+    std::vector<PendingWrite> write_set_;
 };
 
 // The pointer is independent for each OS thread.
 extern thread_local TransactionContext* active_transaction;
+
+// Reusable per-thread context to avoid per-transaction heap allocations.
+TransactionContext& thread_context();
 
 // Used only by the first, coarse-grained-lock implementation.
 std::mutex& fallback_mutex();

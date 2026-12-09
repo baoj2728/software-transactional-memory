@@ -9,14 +9,25 @@
 #include <vector>
 
 namespace stm {
+
+enum class Strategy {
+    TL2,        // 1. Lazy versioning, optimistic reads, optimistic writes
+    OSTM,       // 2. Lazy versioning, optimistic reads, pessimistic writes
+    EagerOpt,   // 3. Eager versioning, optimistic reads, pessimistic writes
+    EagerPess,  // 4. Eager versioning, pessimistic reads, pessimistic writes
+};
+
+void set_strategy(Strategy s) noexcept;
+Strategy get_strategy() noexcept;
+
 template <typename T>
 class atomic;
 
 namespace detail {
 
 // All transactional variables share the same synchronization metadata.
-// In the TL2 implementation, bit 0 will be the lock bit and bits 1..63
-// will be the last committed version.
+// - version_lock_: bit 0 is the write lock bit, bits 1..63 are the committed version.
+// - rw_lock_: used by EagerPess (0 = unlocked, >0 = reader count, -1 = write-locked).
 class VariableBase {
 public:
     VariableBase() = default;
@@ -26,12 +37,14 @@ public:
 private:
     friend class TransactionContext;
     std::atomic<std::uint64_t> version_lock_{0};
+    mutable std::atomic<std::int32_t> rw_lock_{0};
 };
 
 struct PendingWrite {
     VariableBase* target;
     std::any buffered_value;
     std::function<void()> publish;
+    std::function<void()> undo;
 
     bool lock_acquired = false;
 };
@@ -52,6 +65,9 @@ public:
     void abort() noexcept;
 
 private:
+    void reset() noexcept;
+
+    Strategy strategy_{Strategy::TL2};
     std::uint64_t start_version_{0};
     std::vector<std::pair<const VariableBase*, std::uint64_t>> read_set_;
     std::vector<PendingWrite> write_set_;

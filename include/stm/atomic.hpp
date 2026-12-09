@@ -8,8 +8,8 @@
 
 namespace stm {
 
-template <typename T>
-class atomic final : public detail::VariableBase {
+template <typename T, Strategy S>
+class atomic final : public detail::VariableBase<S> {
     static_assert(std::is_trivially_copyable_v<T>,
                   "stm::atomic<T> requires a trivially copyable T");
 
@@ -20,17 +20,17 @@ public:
     atomic& operator=(const atomic&) = delete;
 
     T load() const {
-        if (detail::active_transaction == nullptr) {
+        if (detail::active_transaction<S> == nullptr) {
             throw std::logic_error("stm::atomic::load requires atomic_run");
         }
-        return detail::active_transaction->read(*this);
+        return detail::active_transaction<S>->read(*this);
     }
 
     void store(T value) {
-        if (detail::active_transaction == nullptr) {
+        if (detail::active_transaction<S> == nullptr) {
             throw std::logic_error("stm::atomic::store requires atomic_run");
         }
-        detail::active_transaction->write(*this, value);
+        detail::active_transaction<S>->write(*this, value);
     }
 
     operator T() const {
@@ -53,22 +53,22 @@ public:
     }
 
 private:
-    friend class detail::TransactionContext;
+    friend class detail::TransactionContext<S>;
     std::atomic<T> value_;
 };
 
+template <Strategy S>
 template <typename T>
-T detail::TransactionContext::read(const stm::atomic<T>& variable) {
-    // Strategy 4: Eager versioning, pessimistic reads & writes.
-    if (strategy_ == Strategy::EagerPess) {
+T detail::TransactionContext<S>::read(const stm::atomic<T, S>& variable) {
+    if constexpr (S == Strategy::EagerPess) {
         for (const auto& entry : write_set_) {
             if (entry.target == &variable) {
-                return variable.value_.load();
+                return variable.value_.load(std::memory_order_relaxed);
             }
         }
-        for (const auto& [addr, _] : read_set_) {
+        for (const auto* addr : read_set_) {
             if (addr == &variable) {
-                return variable.value_.load();
+                return variable.value_.load(std::memory_order_relaxed);
             }
         }
         std::int32_t cur = variable.rw_lock_.load(std::memory_order_acquire);
@@ -78,73 +78,72 @@ T detail::TransactionContext::read(const stm::atomic<T>& variable) {
             }
             if (variable.rw_lock_.compare_exchange_weak(
                     cur, cur + 1, std::memory_order_acquire, std::memory_order_relaxed)) {
-                read_set_.emplace_back(&variable, 0);
+                read_set_.push_back(&variable);
                 break;
             }
         }
-        return variable.value_.load();
-    }
-
-    // Strategies 1, 2, 3: Optimistic reads.
-    for (const auto& entry : write_set_) {
-        if (entry.target == &variable) {
-            if (strategy_ == Strategy::EagerOpt) {
-                return variable.value_.load();
+        return variable.value_.load(std::memory_order_relaxed);
+    } else {
+        for (const auto& entry : write_set_) {
+            if (entry.target == &variable) {
+                if constexpr (S == Strategy::EagerOpt) {
+                    return variable.value_.load(std::memory_order_relaxed);
+                } else {
+                    return std::any_cast<T>(entry.buffered_value);
+                }
             }
-            return std::any_cast<T>(entry.buffered_value);
         }
-    }
 
-    uint64_t before = variable.version_lock_.load();
+        uint64_t before = variable.version_lock_.load(std::memory_order_acquire);
 
-    if (before & 1ULL) {
-        throw detail::TransactionConflict{};
-    }
+        if (before & 1ULL) {
+            throw detail::TransactionConflict{};
+        }
 
-    if ((before >> 1) > start_version_) {
-        throw detail::TransactionConflict{};
-    }
+        if ((before >> 1) > start_version_) {
+            throw detail::TransactionConflict{};
+        }
 
-    const T value = variable.value_.load();
-    uint64_t after = variable.version_lock_.load();
+        const T value = variable.value_.load(std::memory_order_acquire);
+        uint64_t after = variable.version_lock_.load(std::memory_order_acquire);
 
-    if (before != after) {
-        throw detail::TransactionConflict{};
-    }
+        if (before != after) {
+            throw detail::TransactionConflict{};
+        }
 
-    const uint64_t version = before >> 1;
-    bool found = false;
-    for (const auto& [addr, ver] : read_set_) {
-        if (addr == &variable) {
-            if (ver != version) {
-                throw detail::TransactionConflict{};
+        const uint64_t version = before >> 1;
+        bool found = false;
+        for (const auto& [addr, ver] : read_set_) {
+            if (addr == &variable) {
+                if (ver != version) {
+                    throw detail::TransactionConflict{};
+                }
+                found = true;
+                break;
             }
-            found = true;
-            break;
         }
-    }
-    if (!found) {
-        read_set_.emplace_back(&variable, version);
-    }
+        if (!found) {
+            read_set_.emplace_back(&variable, version);
+        }
 
-    return value;
+        return value;
+    }
 }
 
+template <Strategy S>
 template <typename T>
-void detail::TransactionContext::write(stm::atomic<T>& variable, T value) {
-    // Strategy 4: Eager versioning, pessimistic reads & writes.
-    if (strategy_ == Strategy::EagerPess) {
+void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) {
+    if constexpr (S == Strategy::EagerPess) {
         for (auto& entry : write_set_) {
             if (entry.target == &variable) {
-                variable.value_.store(value);
+                variable.value_.store(value, std::memory_order_relaxed);
                 return;
             }
         }
 
-        // Check if we already hold a shared read lock and need to upgrade.
         bool upgraded = false;
         for (size_t i = 0; i < read_set_.size(); ++i) {
-            if (read_set_[i].first == &variable) {
+            if (read_set_[i] == &variable) {
                 std::int32_t expected = 1;
                 if (!variable.rw_lock_.compare_exchange_strong(
                         expected, -1, std::memory_order_acquire, std::memory_order_relaxed)) {
@@ -165,70 +164,71 @@ void detail::TransactionContext::write(stm::atomic<T>& variable, T value) {
             }
         }
 
-        const T old_value = variable.value_.load();
-        write_set_.push_back(detail::PendingWrite{
+        const T old_value = variable.value_.load(std::memory_order_relaxed);
+        write_set_.push_back(detail::PendingWrite<S>{
             &variable,
-            {},
-            {},
-            [&variable, old_value]() noexcept { variable.value_.store(old_value); },
+            [&variable, old_value]() noexcept {
+                variable.value_.store(old_value, std::memory_order_relaxed);
+            },
             true
         });
-        variable.value_.store(value);
-        return;
-    }
-
-    // Check if already in write_set_ (Strategies 1, 2, 3).
-    for (auto& entry : write_set_) {
-        if (entry.target == &variable) {
-            if (strategy_ == Strategy::EagerOpt) {
-                variable.value_.store(value);
-            } else {
-                entry.buffered_value = value;
-                entry.publish = [&variable, value]() noexcept { variable.value_.store(value); };
+        variable.value_.store(value, std::memory_order_relaxed);
+    } else {
+        for (auto& entry : write_set_) {
+            if (entry.target == &variable) {
+                if constexpr (S == Strategy::EagerOpt) {
+                    variable.value_.store(value, std::memory_order_relaxed);
+                } else {
+                    entry.buffered_value = value;
+                    entry.publish = [&variable, value]() noexcept {
+                        variable.value_.store(value, std::memory_order_relaxed);
+                    };
+                }
+                return;
             }
-            return;
         }
-    }
 
-    // Strategy 1 (TL2): Lazy versioning, optimistic writes.
-    if (strategy_ == Strategy::TL2) {
-        write_set_.push_back(detail::PendingWrite{
-            &variable,
-            std::any(value),
-            [&variable, value]() noexcept { variable.value_.store(value); },
-            {},
-            false
-        });
-        return;
-    }
+        if constexpr (S == Strategy::TL2) {
+            write_set_.push_back(detail::PendingWrite<S>{
+                &variable,
+                std::any(value),
+                [&variable, value]() noexcept {
+                    variable.value_.store(value, std::memory_order_relaxed);
+                },
+                false
+            });
+        } else {
+            uint64_t expected = variable.version_lock_.load(std::memory_order_relaxed);
+            if (expected & 1ULL) {
+                throw detail::TransactionConflict{};
+            }
+            if (!variable.version_lock_.compare_exchange_strong(
+                    expected, expected | 1ULL,
+                    std::memory_order_acquire, std::memory_order_relaxed)) {
+                throw detail::TransactionConflict{};
+            }
 
-    // Strategies 2 (OSTM) & 3 (EagerOpt): Pessimistic write lock acquisition.
-    uint64_t expected = variable.version_lock_.load();
-    if (expected & 1ULL) {
-        throw detail::TransactionConflict{};
-    }
-    if (!variable.version_lock_.compare_exchange_strong(expected, expected | 1ULL)) {
-        throw detail::TransactionConflict{};
-    }
-
-    if (strategy_ == Strategy::OSTM) {
-        write_set_.push_back(detail::PendingWrite{
-            &variable,
-            std::any(value),
-            [&variable, value]() noexcept { variable.value_.store(value); },
-            {},
-            true
-        });
-    } else {  // Strategy::EagerOpt
-        const T old_value = variable.value_.load();
-        write_set_.push_back(detail::PendingWrite{
-            &variable,
-            {},
-            {},
-            [&variable, old_value]() noexcept { variable.value_.store(old_value); },
-            true
-        });
-        variable.value_.store(value);
+            if constexpr (S == Strategy::OSTM) {
+                write_set_.push_back(detail::PendingWrite<S>{
+                    &variable,
+                    std::any(value),
+                    [&variable, value]() noexcept {
+                        variable.value_.store(value, std::memory_order_relaxed);
+                    },
+                    true
+                });
+            } else {  // Strategy::EagerOpt
+                const T old_value = variable.value_.load(std::memory_order_relaxed);
+                write_set_.push_back(detail::PendingWrite<S>{
+                    &variable,
+                    [&variable, old_value]() noexcept {
+                        variable.value_.store(old_value, std::memory_order_relaxed);
+                    },
+                    true
+                });
+                variable.value_.store(value, std::memory_order_relaxed);
+            }
+        }
     }
 }
 

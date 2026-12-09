@@ -37,21 +37,21 @@ inline void backoff(std::uint32_t aborts) noexcept {
 
 }  // namespace detail
 
-template <typename Fn>
+template <Strategy S = Strategy::TL2, typename Fn>
 void atomic_run(Fn&& body) {
     static_assert(std::is_void_v<std::invoke_result_t<Fn&>>,
                   "initial atomic_run supports void callables only");
 
-    if (detail::active_transaction != nullptr) {
+    if (detail::active_transaction<S> != nullptr) {
         throw std::logic_error("nested STM transactions are not supported");
     }
 
-    detail::TransactionContext& tx = detail::thread_context();
+    detail::TransactionContext<S>& tx = detail::thread_context<S>();
     std::uint32_t aborts = 0;
 
     while (true) {
         tx.begin();
-        detail::ActiveTransactionGuard scope(tx);
+        detail::ActiveTransactionGuard<S> scope(tx);
         try {
             std::invoke(body);
             if (tx.commit()) return;

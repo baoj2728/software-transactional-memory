@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -17,17 +19,16 @@ enum class Strategy {
     EagerPess,  // 4. Eager versioning, pessimistic reads, pessimistic writes
 };
 
-void set_strategy(Strategy s) noexcept;
-Strategy get_strategy() noexcept;
-
-template <typename T>
+template <typename T, Strategy S = Strategy::TL2>
 class atomic;
 
 namespace detail {
 
-// All transactional variables share the same synchronization metadata.
-// - version_lock_: bit 0 is the write lock bit, bits 1..63 are the committed version.
-// - rw_lock_: used by EagerPess (0 = unlocked, >0 = reader count, -1 = write-locked).
+template <Strategy S>
+class TransactionContext;
+
+// Strategies 1, 2, 3 only store version_lock_.
+template <Strategy S>
 class VariableBase {
 public:
     VariableBase() = default;
@@ -35,31 +36,59 @@ public:
     VariableBase& operator=(const VariableBase&) = delete;
 
 private:
-    friend class TransactionContext;
+    friend class TransactionContext<S>;
     std::atomic<std::uint64_t> version_lock_{0};
+};
+
+// Strategy 4 (EagerPess) only stores rw_lock_ (0 = free, >0 = readers, -1 = writer).
+template <>
+class VariableBase<Strategy::EagerPess> {
+public:
+    VariableBase() = default;
+    VariableBase(const VariableBase&) = delete;
+    VariableBase& operator=(const VariableBase&) = delete;
+
+private:
+    friend class TransactionContext<Strategy::EagerPess>;
     mutable std::atomic<std::int32_t> rw_lock_{0};
 };
 
+// Lazy strategies (TL2, OSTM): buffer value + publish lambda (no undo).
+template <Strategy S>
 struct PendingWrite {
-    VariableBase* target;
+    VariableBase<S>* target;
     std::any buffered_value;
     std::function<void()> publish;
-    std::function<void()> undo;
+    bool lock_acquired = false;
+};
 
+// Eager strategies (EagerOpt, EagerPess): undo lambda only (no std::any or publish).
+template <>
+struct PendingWrite<Strategy::EagerOpt> {
+    VariableBase<Strategy::EagerOpt>* target;
+    std::function<void()> undo;
+    bool lock_acquired = false;
+};
+
+template <>
+struct PendingWrite<Strategy::EagerPess> {
+    VariableBase<Strategy::EagerPess>* target;
+    std::function<void()> undo;
     bool lock_acquired = false;
 };
 
 struct TransactionConflict {};
 
+template <Strategy S>
 class TransactionContext {
 public:
     void begin();
 
     template <typename T>
-    T read(const stm::atomic<T>& variable);
+    T read(const stm::atomic<T, S>& variable);
 
     template <typename T>
-    void write(stm::atomic<T>& variable, T value);
+    void write(stm::atomic<T, S>& variable, T value);
 
     bool commit();
     void abort() noexcept;
@@ -67,26 +96,41 @@ public:
 private:
     void reset() noexcept;
 
-    Strategy strategy_{Strategy::TL2};
+    using ReadEntry = std::conditional_t<
+        S == Strategy::EagerPess,
+        const VariableBase<S>*,
+        std::pair<const VariableBase<S>*, std::uint64_t>>;
+
     std::uint64_t start_version_{0};
-    std::vector<std::pair<const VariableBase*, std::uint64_t>> read_set_;
-    std::vector<PendingWrite> write_set_;
+    std::vector<ReadEntry> read_set_;
+    std::vector<PendingWrite<S>> write_set_;
 };
 
-// The pointer is independent for each OS thread.
-extern thread_local TransactionContext* active_transaction;
+template <Strategy S>
+inline thread_local TransactionContext<S>* active_transaction = nullptr;
 
-// Reusable per-thread context to avoid per-transaction heap allocations.
-TransactionContext& thread_context();
+template <Strategy S>
+inline TransactionContext<S>& thread_context() {
+    thread_local TransactionContext<S> ctx;
+    return ctx;
+}
 
-// Used only by the first, coarse-grained-lock implementation.
 std::mutex& fallback_mutex();
 std::atomic<std::uint64_t>& global_version_clock();
 
+template <Strategy S>
 class ActiveTransactionGuard {
 public:
-    explicit ActiveTransactionGuard(TransactionContext& tx);
-    ~ActiveTransactionGuard();
+    explicit ActiveTransactionGuard(TransactionContext<S>& tx) {
+        if (active_transaction<S> != nullptr) {
+            throw std::logic_error("nested STM transactions are not supported");
+        }
+        active_transaction<S> = &tx;
+    }
+
+    ~ActiveTransactionGuard() {
+        active_transaction<S> = nullptr;
+    }
 
     ActiveTransactionGuard(const ActiveTransactionGuard&) = delete;
     ActiveTransactionGuard& operator=(const ActiveTransactionGuard&) = delete;

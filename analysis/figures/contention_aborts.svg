@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 410" role="img" aria-labelledby="contention_aborts-t contention_aborts-d" font-family='system-ui, -apple-system, "Segoe UI", sans-serif' style="width:100%;height:auto;background:#ffffff">
+<title id="contention_aborts-t">Abort rate vs. number of shared objects (bank)</title>
+<desc id="contention_aborts-d">8 threads, 2 objects per transaction, 20% read-only. Hover a point for its value; the data table below the chart lists every value.</desc>
+<rect width="640" height="410" fill="#ffffff"/>
+<text x="12" y="24" font-size="16" font-weight="600" fill="#191919">Abort rate vs. number of shared objects (bank)</text>
+<text x="12" y="44" font-size="12.5" fill="#666666">8 threads, 2 objects per transaction, 20% read-only</text>
+<line x1="12" y1="64" x2="34" y2="64" stroke="#257de0" stroke-width="2"/>
+<circle cx="23.0" cy="64.0" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="42" y="68" font-size="12" fill="#191919">TL2 (lazy, opt/opt)</text>
+<line x1="212" y1="64" x2="234" y2="64" stroke="#f47230" stroke-width="2"/>
+<circle cx="223.0" cy="64.0" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="242" y="68" font-size="12" fill="#191919">OSTM (lazy, opt/pess)</text>
+<line x1="412" y1="64" x2="434" y2="64" stroke="#00b894" stroke-width="2"/>
+<circle cx="423.0" cy="64.0" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
+<text x="442" y="68" font-size="12" fill="#191919">Eager (opt reads)</text>
+<line x1="12" y1="82" x2="34" y2="82" stroke="#f2a600" stroke-width="2"/>
+<circle cx="23.0" cy="82.0" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/>
+<text x="42" y="86" font-size="12" fill="#191919">Eager (pess reads)</text>
+<line x1="62" y1="358.0" x2="620" y2="358.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="54" y="362.0" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">0</text>
+<line x1="62" y1="307.6" x2="620" y2="307.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="311.6" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">20</text>
+<line x1="62" y1="257.2" x2="620" y2="257.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="261.2" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">40</text>
+<line x1="62" y1="206.8" x2="620" y2="206.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="210.8" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">60</text>
+<line x1="62" y1="156.4" x2="620" y2="156.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="160.4" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">80</text>
+<line x1="62" y1="106.0" x2="620" y2="106.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="110.0" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">100</text>
+<text transform="translate(14 232.0) rotate(-90)" font-size="12" fill="#666666" text-anchor="middle">Aborted attempts (%)</text>
+<line x1="76.0" y1="358" x2="76.0" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="76.0" y="376" font-size="11.5" fill="#666666" text-anchor="middle">4</text>
+<line x1="208.5" y1="358" x2="208.5" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="208.5" y="376" font-size="11.5" fill="#666666" text-anchor="middle">16</text>
+<line x1="341.0" y1="358" x2="341.0" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="341.0" y="376" font-size="11.5" fill="#666666" text-anchor="middle">64</text>
+<line x1="473.5" y1="358" x2="473.5" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="473.5" y="376" font-size="11.5" fill="#666666" text-anchor="middle">256</text>
+<line x1="606.0" y1="358" x2="606.0" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="606.0" y="376" font-size="11.5" fill="#666666" text-anchor="middle">1024</text>
+<text x="341.0" y="400" font-size="12" fill="#666666" text-anchor="middle">Shared objects (log scale)</text>
+<polyline points="76.0,118.6 208.5,271.8 341.0,322.1 473.5,345.7 606.0,354.4" fill="none" stroke="#f2a600" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="76.0,302.5 208.5,292.7 341.0,324.2 473.5,345.1 606.0,354.2" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="76.0,301.4 208.5,293.1 341.0,324.4 473.5,344.9 606.0,354.2" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="76.0,327.6 208.5,308.8 341.0,327.8 473.5,345.8 606.0,354.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g><title>Eager (pess reads) · Shared objects (log scale): 4
+95% median (range 87.2–97)
+throughput 0.2 M ops/s</title><circle cx="76.0" cy="118.6" r="11" fill="transparent"/><circle cx="76.0" cy="118.6" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (pess reads) · Shared objects (log scale): 16
+34.2% median (range 28.4–48.2)
+throughput 4.5 M ops/s</title><circle cx="208.5" cy="271.8" r="11" fill="transparent"/><circle cx="208.5" cy="271.8" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (pess reads) · Shared objects (log scale): 64
+14.2% median (range 14–14.4)
+throughput 12.8 M ops/s</title><circle cx="341.0" cy="322.1" r="11" fill="transparent"/><circle cx="341.0" cy="322.1" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (pess reads) · Shared objects (log scale): 256
+4.9% median (range 4.8–4.9)
+throughput 29.6 M ops/s</title><circle cx="473.5" cy="345.7" r="11" fill="transparent"/><circle cx="473.5" cy="345.7" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (pess reads) · Shared objects (log scale): 1024
+1.4% median (range 1.3–1.4)
+throughput 52.1 M ops/s</title><circle cx="606.0" cy="354.4" r="11" fill="transparent"/><circle cx="606.0" cy="354.4" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Shared objects (log scale): 4
+22% median (range 18.3–22.4)
+throughput 5.5 M ops/s</title><circle cx="76.0" cy="302.5" r="11" fill="transparent"/><circle cx="76.0" cy="302.5" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Shared objects (log scale): 16
+25.9% median (range 25.8–25.9)
+throughput 6.8 M ops/s</title><circle cx="208.5" cy="292.7" r="11" fill="transparent"/><circle cx="208.5" cy="292.7" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Shared objects (log scale): 64
+13.4% median (range 13.2–13.4)
+throughput 13.7 M ops/s</title><circle cx="341.0" cy="324.2" r="11" fill="transparent"/><circle cx="341.0" cy="324.2" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Shared objects (log scale): 256
+5.1% median (range 5–5.2)
+throughput 20.5 M ops/s</title><circle cx="473.5" cy="345.1" r="11" fill="transparent"/><circle cx="473.5" cy="345.1" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Shared objects (log scale): 1024
+1.5% median (range 1.5–1.5)
+throughput 23.7 M ops/s</title><circle cx="606.0" cy="354.2" r="11" fill="transparent"/><circle cx="606.0" cy="354.2" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Shared objects (log scale): 4
+22.4% median (range 22.1–22.9)
+throughput 5.4 M ops/s</title><circle cx="76.0" cy="301.4" r="11" fill="transparent"/><circle cx="76.0" cy="301.4" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Shared objects (log scale): 16
+25.7% median (range 25.6–25.8)
+throughput 7.1 M ops/s</title><circle cx="208.5" cy="293.1" r="11" fill="transparent"/><circle cx="208.5" cy="293.1" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Shared objects (log scale): 64
+13.3% median (range 13.2–13.4)
+throughput 14.6 M ops/s</title><circle cx="341.0" cy="324.4" r="11" fill="transparent"/><circle cx="341.0" cy="324.4" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Shared objects (log scale): 256
+5.2% median (range 5.1–5.2)
+throughput 22.6 M ops/s</title><circle cx="473.5" cy="344.9" r="11" fill="transparent"/><circle cx="473.5" cy="344.9" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Shared objects (log scale): 1024
+1.5% median (range 1.5–1.6)
+throughput 24.8 M ops/s</title><circle cx="606.0" cy="354.2" r="11" fill="transparent"/><circle cx="606.0" cy="354.2" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Shared objects (log scale): 4
+12.1% median (range 9.8–12.3)
+throughput 11.8 M ops/s</title><circle cx="76.0" cy="327.6" r="11" fill="transparent"/><circle cx="76.0" cy="327.6" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Shared objects (log scale): 16
+19.5% median (range 19–19.8)
+throughput 12.1 M ops/s</title><circle cx="208.5" cy="308.8" r="11" fill="transparent"/><circle cx="208.5" cy="308.8" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Shared objects (log scale): 64
+12% median (range 11.9–12.1)
+throughput 17.6 M ops/s</title><circle cx="341.0" cy="327.8" r="11" fill="transparent"/><circle cx="341.0" cy="327.8" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Shared objects (log scale): 256
+4.8% median (range 4.8–4.9)
+throughput 23.1 M ops/s</title><circle cx="473.5" cy="345.8" r="11" fill="transparent"/><circle cx="473.5" cy="345.8" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Shared objects (log scale): 1024
+1.5% median (range 1.4–1.5)
+throughput 25.6 M ops/s</title><circle cx="606.0" cy="354.3" r="11" fill="transparent"/><circle cx="606.0" cy="354.3" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+</svg>

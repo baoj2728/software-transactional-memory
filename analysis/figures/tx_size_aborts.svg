@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 410" role="img" aria-labelledby="tx_size_aborts-t tx_size_aborts-d" font-family='system-ui, -apple-system, "Segoe UI", sans-serif' style="width:100%;height:auto;background:#ffffff">
+<title id="tx_size_aborts-t">Abort rate vs. transaction size (bank)</title>
+<desc id="tx_size_aborts-d">8 threads, 256 shared objects, 20% read-only. Hover a point for its value; the data table below the chart lists every value.</desc>
+<rect width="640" height="410" fill="#ffffff"/>
+<text x="12" y="24" font-size="16" font-weight="600" fill="#191919">Abort rate vs. transaction size (bank)</text>
+<text x="12" y="44" font-size="12.5" fill="#666666">8 threads, 256 shared objects, 20% read-only</text>
+<line x1="12" y1="64" x2="34" y2="64" stroke="#257de0" stroke-width="2"/>
+<circle cx="23.0" cy="64.0" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="42" y="68" font-size="12" fill="#191919">TL2 (lazy, opt/opt)</text>
+<line x1="212" y1="64" x2="234" y2="64" stroke="#f47230" stroke-width="2"/>
+<circle cx="223.0" cy="64.0" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="242" y="68" font-size="12" fill="#191919">OSTM (lazy, opt/pess)</text>
+<line x1="412" y1="64" x2="434" y2="64" stroke="#00b894" stroke-width="2"/>
+<circle cx="423.0" cy="64.0" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
+<text x="442" y="68" font-size="12" fill="#191919">Eager (opt reads)</text>
+<line x1="12" y1="82" x2="34" y2="82" stroke="#f2a600" stroke-width="2"/>
+<circle cx="23.0" cy="82.0" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/>
+<text x="42" y="86" font-size="12" fill="#191919">Eager (pess reads)</text>
+<line x1="62" y1="358.0" x2="620" y2="358.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="54" y="362.0" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">0</text>
+<line x1="62" y1="307.6" x2="620" y2="307.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="311.6" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">20</text>
+<line x1="62" y1="257.2" x2="620" y2="257.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="261.2" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">40</text>
+<line x1="62" y1="206.8" x2="620" y2="206.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="210.8" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">60</text>
+<line x1="62" y1="156.4" x2="620" y2="156.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="160.4" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">80</text>
+<line x1="62" y1="106.0" x2="620" y2="106.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="54" y="110.0" font-size="11.5" fill="#666666" text-anchor="end" style="font-variant-numeric:tabular-nums">100</text>
+<text transform="translate(14 232.0) rotate(-90)" font-size="12" fill="#666666" text-anchor="middle">Aborted attempts (%)</text>
+<line x1="76.0" y1="358" x2="76.0" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="76.0" y="376" font-size="11.5" fill="#666666" text-anchor="middle">2</text>
+<line x1="252.7" y1="358" x2="252.7" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="252.7" y="376" font-size="11.5" fill="#666666" text-anchor="middle">4</text>
+<line x1="429.3" y1="358" x2="429.3" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="429.3" y="376" font-size="11.5" fill="#666666" text-anchor="middle">8</text>
+<line x1="606.0" y1="358" x2="606.0" y2="362" stroke="#c2c2c2" stroke-width="1"/>
+<text x="606.0" y="376" font-size="11.5" fill="#666666" text-anchor="middle">16</text>
+<text x="341.0" y="400" font-size="12" fill="#666666" text-anchor="middle">Objects touched per transaction (log scale)</text>
+<polyline points="76.0,345.8 252.7,319.4 429.3,265.0 606.0,209.4" fill="none" stroke="#f2a600" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="76.0,345.0 252.7,317.4 429.3,263.1 606.0,127.8" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="76.0,344.9 252.7,317.6 429.3,264.8 606.0,210.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="76.0,345.8 252.7,323.7 429.3,282.9 606.0,234.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g><title>Eager (pess reads) · Objects touched per transaction (log scale): 2
+4.9% median (range 4.8–4.9)
+throughput 28.8 M ops/s</title><circle cx="76.0" cy="345.8" r="11" fill="transparent"/><circle cx="76.0" cy="345.8" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (pess reads) · Objects touched per transaction (log scale): 4
+15.3% median (range 15.2–15.4)
+throughput 11.0 M ops/s</title><circle cx="252.7" cy="319.4" r="11" fill="transparent"/><circle cx="252.7" cy="319.4" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (pess reads) · Objects touched per transaction (log scale): 8
+36.9% median (range 36.9–37)
+throughput 3.3 M ops/s</title><circle cx="429.3" cy="265.0" r="11" fill="transparent"/><circle cx="429.3" cy="265.0" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (pess reads) · Objects touched per transaction (log scale): 16
+59% median (range 58.9–59.2)
+throughput 0.9 M ops/s</title><circle cx="606.0" cy="209.4" r="11" fill="transparent"/><circle cx="606.0" cy="209.4" r="4.5" fill="#f2a600" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Objects touched per transaction (log scale): 2
+5.1% median (range 5.1–5.2)
+throughput 19.5 M ops/s</title><circle cx="76.0" cy="345.0" r="11" fill="transparent"/><circle cx="76.0" cy="345.0" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Objects touched per transaction (log scale): 4
+16.1% median (range 16.1–16.1)
+throughput 10.2 M ops/s</title><circle cx="252.7" cy="317.4" r="11" fill="transparent"/><circle cx="252.7" cy="317.4" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Objects touched per transaction (log scale): 8
+37.7% median (range 37.5–37.9)
+throughput 3.0 M ops/s</title><circle cx="429.3" cy="263.1" r="11" fill="transparent"/><circle cx="429.3" cy="263.1" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>Eager (opt reads) · Objects touched per transaction (log scale): 16
+91.3% median (range 76.9–95.1)
+throughput 0.2 M ops/s</title><circle cx="606.0" cy="127.8" r="11" fill="transparent"/><circle cx="606.0" cy="127.8" r="4.5" fill="#00b894" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Objects touched per transaction (log scale): 2
+5.2% median (range 5.1–5.2)
+throughput 21.9 M ops/s</title><circle cx="76.0" cy="344.9" r="11" fill="transparent"/><circle cx="76.0" cy="344.9" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Objects touched per transaction (log scale): 4
+16.1% median (range 15.8–16.1)
+throughput 10.3 M ops/s</title><circle cx="252.7" cy="317.6" r="11" fill="transparent"/><circle cx="252.7" cy="317.6" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Objects touched per transaction (log scale): 8
+37% median (range 36.9–38.4)
+throughput 3.1 M ops/s</title><circle cx="429.3" cy="264.8" r="11" fill="transparent"/><circle cx="429.3" cy="264.8" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>OSTM (lazy, opt/pess) · Objects touched per transaction (log scale): 16
+58.6% median (range 58.5–58.8)
+throughput 0.8 M ops/s</title><circle cx="606.0" cy="210.4" r="11" fill="transparent"/><circle cx="606.0" cy="210.4" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Objects touched per transaction (log scale): 2
+4.8% median (range 4.8–4.8)
+throughput 22.1 M ops/s</title><circle cx="76.0" cy="345.8" r="11" fill="transparent"/><circle cx="76.0" cy="345.8" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Objects touched per transaction (log scale): 4
+13.6% median (range 13.5–13.7)
+throughput 12.8 M ops/s</title><circle cx="252.7" cy="323.7" r="11" fill="transparent"/><circle cx="252.7" cy="323.7" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Objects touched per transaction (log scale): 8
+29.8% median (range 29.8–30.2)
+throughput 4.8 M ops/s</title><circle cx="429.3" cy="282.9" r="11" fill="transparent"/><circle cx="429.3" cy="282.9" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+<g><title>TL2 (lazy, opt/opt) · Objects touched per transaction (log scale): 16
+49.1% median (range 48.7–49.7)
+throughput 1.3 M ops/s</title><circle cx="606.0" cy="234.3" r="11" fill="transparent"/><circle cx="606.0" cy="234.3" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/></g>
+</svg>

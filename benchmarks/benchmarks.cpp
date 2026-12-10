@@ -1,3 +1,21 @@
+// Benchmark driver: runs one configuration of one mode and prints a single CSV
+// row. A sweep script calls it once per (configuration, mode, trial).
+//
+// Workloads, over `objects` shared int64 values that all start at 1000:
+//   bank    - each write transaction subtracts 1 from half of its tx_size
+//             objects and adds 1 to the other half (total is conserved).
+//   counter - each write transaction increments all of its tx_size objects.
+// In both, read_pct percent of transactions are read-only (they sum their
+// objects). Each transaction picks tx_size distinct objects at random.
+//
+// Modes: tl2 (alias: stm), ostm, eager_opt, eager_pess run the STM library;
+// coarse uses one global std::mutex; fine uses one std::mutex per object.
+//
+// Example:
+//   ./benchmarks --workload bank --mode tl2 --threads 8 --objects 256 \
+//                --tx-size 2 --read-pct 20 --ops 50000 --trial 1
+// Output columns:
+//   sweep,workload,mode,threads,objects,tx_size,read_pct,trial,elapsed_ms,kops_s,abort_pct
 #include "stm/stm.hpp"
 
 #include <algorithm>
@@ -13,24 +31,26 @@
 #include <thread>
 #include <vector>
 
+// One benchmark configuration; every field can be set from the command line.
 struct Config {
-    std::string sweep = "manual";
+    std::string sweep = "manual";    // label copied into the CSV (which sweep this run belongs to)
     std::string workload = "bank";   // bank | counter
     std::string mode = "tl2";        // tl2 | ostm | eager_opt | eager_pess | coarse | fine
     int threads = 8;
-    int objects = 64;
-    int tx_size = 2;
-    int read_pct = 20;
-    int ops_per_thread = 50000;
-    int trial = 1;
+    int objects = 64;                // number of shared variables (fewer = more contention)
+    int tx_size = 2;                 // distinct objects touched per transaction
+    int read_pct = 20;               // percent of transactions that are read-only
+    int ops_per_thread = 50000;      // committed transactions per thread
+    int trial = 1;                   // also mixed into the RNG seed
 };
 
 struct Result {
     double elapsed_ms = 0.0;
-    double kops_s = 0.0;
-    double abort_pct = 0.0;
+    double kops_s = 0.0;     // committed transactions per millisecond = thousands per second
+    double abort_pct = 0.0;  // aborted attempts / all attempts * 100 (always 0 for locks)
 };
 
+// xorshift64* PRNG: cheap, per-thread, deterministic for a given seed.
 inline std::uint64_t next_rand(std::uint64_t& state) {
     state ^= state >> 12;
     state ^= state << 25;
@@ -38,6 +58,8 @@ inline std::uint64_t next_rand(std::uint64_t& state) {
     return state * 0x2545F4914F6CDD1DULL;
 }
 
+// Fill idxs with k distinct random indices in [0, n). Rejection sampling is
+// fine here because k is small relative to n.
 inline void pick_distinct(std::vector<int>& idxs, int k, int n, std::uint64_t& rng) {
     idxs.clear();
     while (static_cast<int>(idxs.size()) < k) {
@@ -48,6 +70,9 @@ inline void pick_distinct(std::vector<int>& idxs, int k, int n, std::uint64_t& r
     }
 }
 
+// Correctness check after every run: bank transfers must conserve the total;
+// counter increments must add exactly tx_size per write transaction. Exits
+// with status 1 if the final sum is wrong.
 void verify_invariant(const Config& cfg, std::int64_t actual_sum, std::uint64_t total_writes) {
     const std::int64_t base_sum = static_cast<std::int64_t>(cfg.objects) * 1000;
     const std::int64_t expected_sum =
@@ -62,8 +87,10 @@ void verify_invariant(const Config& cfg, std::int64_t actual_sum, std::uint64_t 
     }
 }
 
+// Run the workload with STM strategy S.
 template <stm::Strategy S>
 Result run_stm(const Config& cfg) {
+    // stm::atomic is not copyable or movable, so the variables live behind pointers.
     std::vector<std::unique_ptr<stm::atomic<std::int64_t, S>>> vars;
     vars.reserve(cfg.objects);
     for (int i = 0; i < cfg.objects; ++i) {
@@ -73,6 +100,8 @@ Result run_stm(const Config& cfg) {
     std::atomic<bool> start_flag{false};
     std::atomic<std::uint64_t> total_attempts{0};
     std::atomic<std::uint64_t> total_writes{0};
+    // Read-only sums are accumulated here so the compiler can't optimize the
+    // reads away.
     std::atomic<std::int64_t> sink{0};
 
     std::vector<std::thread> workers;
@@ -80,6 +109,8 @@ Result run_stm(const Config& cfg) {
 
     for (int t = 0; t < cfg.threads; ++t) {
         workers.emplace_back([&, t]() {
+            // Seed differs per thread and per trial, but the same configuration
+            // sees the same sequence of transactions in every mode.
             std::uint64_t rng =
                 0x9e3779b97f4a7c15ULL ^
                 (static_cast<std::uint64_t>(t + 1) * 0xbf58476d1ce4e5b9ULL) ^
@@ -90,14 +121,19 @@ Result run_stm(const Config& cfg) {
             std::uint64_t writes = 0;
             std::int64_t local_sink = 0;
 
+            // Spin until every thread is created, so they all start together
+            // and thread startup isn't timed.
             while (!start_flag.load(std::memory_order_acquire)) {}
 
             for (int op = 0; op < cfg.ops_per_thread; ++op) {
+                // Choose the objects and the transaction type outside
+                // atomic_run, so a retried attempt repeats the same transaction.
                 pick_distinct(idxs, cfg.tx_size, cfg.objects, rng);
                 const bool is_read = static_cast<int>(next_rand(rng) % 100) < cfg.read_pct;
                 if (!is_read) ++writes;
 
                 stm::atomic_run<S>([&]() {
+                    // Counted inside the body, so every retry counts as an attempt.
                     ++attempts;
                     if (is_read) {
                         std::int64_t sum = 0;
@@ -136,6 +172,8 @@ Result run_stm(const Config& cfg) {
     }
     verify_invariant(cfg, final_sum, total_writes.load());
 
+    // Every operation eventually commits once, so attempts - total_ops is the
+    // number of aborted attempts.
     const double elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
     const double total_ops = static_cast<double>(cfg.threads) * cfg.ops_per_thread;
     const double attempts = static_cast<double>(total_attempts.load());
@@ -144,6 +182,9 @@ Result run_stm(const Config& cfg) {
     return {elapsed_ms, total_ops / elapsed_ms, abort_pct};
 }
 
+// Lock-based baselines running the same workload with plain int64 values:
+// coarse = one global mutex around every transaction; fine = one mutex per
+// object, held for the whole transaction (two-phase locking).
 Result run_locks(const Config& cfg, bool fine_grained) {
     std::vector<std::int64_t> vars(cfg.objects, 1000);
     std::mutex global_mtx;
@@ -175,6 +216,8 @@ Result run_locks(const Config& cfg, bool fine_grained) {
                 if (!is_read) ++writes;
 
                 if (fine_grained) {
+                    // Always lock in ascending index order so two transactions
+                    // can never wait on each other in a cycle (no deadlock).
                     std::sort(idxs.begin(), idxs.end());
                     for (int idx : idxs) fine_mtx[idx].lock();
                 } else {
@@ -219,6 +262,8 @@ Result run_locks(const Config& cfg, bool fine_grained) {
     return {elapsed_ms, total_ops / elapsed_ms, 0.0};
 }
 
+// Parses "--key value" pairs (unknown keys are ignored), runs the requested
+// mode, and prints one CSV row to stdout.
 int main(int argc, char** argv) {
     Config cfg;
     for (int i = 1; i + 1 < argc; i += 2) {

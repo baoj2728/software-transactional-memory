@@ -1,3 +1,9 @@
+// Correctness suite: runs the same 7 tests against each of the four STM
+// strategies. Tests 1-4 are single-threaded API checks; tests 5-7 are
+// multi-threaded stress tests of atomicity and isolation. Exits with status 1
+// and prints "FAIL: ..." on the first failed check.
+//
+// Build and run:  cmake -S . -B build && cmake --build build && ./build/correctness_tests
 #include "stm/stm.hpp"
 
 #include <atomic>
@@ -19,8 +25,10 @@ void check(bool cond, const std::string& msg) {
     }
 }
 
+// User exception thrown from inside a transaction to force a rollback.
 struct ForcedAbort {};
 
+// xorshift64* PRNG: cheap, per-thread, deterministic for a given seed.
 inline std::uint64_t next_rand(std::uint64_t& s) {
     s ^= s >> 12;
     s ^= s << 25;
@@ -61,6 +69,9 @@ void run_suite(const std::string& name) {
     }
 
     // 3. Rollback on exception (verifies eager undo log & lock release)
+    // x is written twice, so eager strategies must undo in reverse order to
+    // end up with 100 rather than 555. Reading x and y afterwards also checks
+    // that the aborted transaction released its locks.
     {
         stm::atomic<int, S> x{100};
         stm::atomic<int, S> y{200};
@@ -108,6 +119,8 @@ void run_suite(const std::string& name) {
     }
 
     // 5. Multi-threaded bank conservation invariant
+    // 8 threads move 1 unit between random pairs of accounts. Any lost or
+    // partially applied transfer would change the total.
     {
         constexpr int kThreads = 8;
         constexpr int kAccounts = 16;
@@ -146,6 +159,8 @@ void run_suite(const std::string& name) {
     }
 
     // 6. Multi-threaded counter exactness
+    // Each transaction increments two of 4 heavily contended counters, so the
+    // final total must be exactly threads * ops * 2 (no lost updates).
     {
         constexpr int kThreads = 8;
         constexpr int kCounters = 4;
@@ -180,6 +195,11 @@ void run_suite(const std::string& name) {
     }
 
     // 7. Snapshot consistency & no speculative dirty reads on abort (ABA stress test)
+    // Writers keep a == b, alternating between committing a new positive value
+    // and writing -999 to both and then aborting. Readers must always see
+    // a == b and never a negative value: seeing -999 would mean a reader
+    // observed a rolled-back speculative write (the EagerOpt ABA bug), and
+    // a != b would mean a torn snapshot.
     {
         constexpr int kWriters = 4;
         constexpr int kReaders = 4;

@@ -1,253 +1,255 @@
 #include "stm/stm.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
-#include <random>
+#include <memory>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
-// 1. Single-threaded basic operations & read-your-own-writes
-void test_single_threaded_ryow() {
-    stm::atomic<int> x(10);
-    stm::atomic<int> y(20);
+namespace {
 
-    stm::atomic_run([&]() {
-        assert(x.load() == 10);
-        x.store(42);
-        assert(x.load() == 42);  // Read-your-own-write
-        y += x.load();
-        assert(y.load() == 62);
-    });
-
-    int final_x = 0, final_y = 0;
-    stm::atomic_run([&]() {
-        final_x = x;
-        final_y = y;
-    });
-
-    assert(final_x == 42);
-    assert(final_y == 62);
-    std::cout << "[PASS] test_single_threaded_ryow\n";
+void check(bool cond, const std::string& msg) {
+    if (!cond) {
+        std::cerr << "FAIL: " << msg << "\n";
+        std::exit(1);
+    }
 }
 
-// 2. API guardrails: out-of-transaction access & nested transactions
-void test_api_guardrails() {
-    stm::atomic<int> x(5);
+struct ForcedAbort {};
 
-    bool threw_load = false;
-    try {
-        (void)x.load();
-    } catch (const std::logic_error&) {
-        threw_load = true;
+inline std::uint64_t next_rand(std::uint64_t& s) {
+    s ^= s >> 12;
+    s ^= s << 25;
+    s ^= s >> 27;
+    return s * 0x2545F4914F6CDD1DULL;
+}
+
+template <stm::Strategy S>
+void run_suite(const std::string& name) {
+    // 1. Basic load / store / arithmetic operators
+    {
+        stm::atomic<int, S> a{10};
+        stm::atomic<int, S> b{20};
+        int observed = 0;
+        stm::atomic_run<S>([&]() {
+            a += 5;
+            b -= 3;
+            observed = a.load() + b.load();
+        });
+        check(observed == 32, name + ": basic arithmetic");
     }
-    assert(threw_load);
 
-    bool threw_store = false;
-    try {
-        x.store(10);
-    } catch (const std::logic_error&) {
-        threw_store = true;
+    // 2. Read-your-own-writes & repeated writes to same variable
+    {
+        stm::atomic<int, S> x{1};
+        int r1 = 0, r2 = 0, r3 = 0;
+        stm::atomic_run<S>([&]() {
+            r1 = x.load();
+            x.store(42);
+            r2 = x.load();
+            x.store(99);
+            r3 = x.load();
+        });
+        int final_val = 0;
+        stm::atomic_run<S>([&]() { final_val = x.load(); });
+        check(r1 == 1 && r2 == 42 && r3 == 99 && final_val == 99,
+              name + ": read-your-own-writes");
     }
-    assert(threw_store);
 
-    bool threw_nested = false;
-    try {
-        stm::atomic_run([&]() {
-            stm::atomic_run([&]() {
-                x.store(20);
+    // 3. Rollback on exception (verifies eager undo log & lock release)
+    {
+        stm::atomic<int, S> x{100};
+        stm::atomic<int, S> y{200};
+        bool caught = false;
+        try {
+            stm::atomic_run<S>([&]() {
+                x.store(555);
+                x.store(777);
+                y.store(888);
+                throw ForcedAbort{};
             });
-        });
-    } catch (const std::logic_error&) {
-        threw_nested = true;
-    }
-    assert(threw_nested);
-
-    std::cout << "[PASS] test_api_guardrails\n";
-}
-
-// 3. Exception safety: user exception aborts transaction without publishing writes
-void test_exception_rollback() {
-    stm::atomic<int> x(100);
-    stm::atomic<int> y(200);
-
-    bool caught = false;
-    try {
-        stm::atomic_run([&]() {
-            x.store(999);
-            y.store(888);
-            throw std::runtime_error("intentional abort");
-        });
-    } catch (const std::runtime_error&) {
-        caught = true;
-    }
-    assert(caught);
-
-    int fx = 0, fy = 0;
-    stm::atomic_run([&]() {
-        fx = x.load();
-        fy = y.load();
-    });
-    assert(fx == 100);
-    assert(fy == 200);
-    std::cout << "[PASS] test_exception_rollback\n";
-}
-
-// 4. Multithreaded shared counter (atomicity under high contention)
-void test_shared_counter() {
-    constexpr int kNumThreads = 8;
-    constexpr int kItersPerThread = 5000;
-    stm::atomic<int> counter(0);
-
-    std::vector<std::thread> threads;
-    threads.reserve(kNumThreads);
-
-    for (int t = 0; t < kNumThreads; ++t) {
-        threads.emplace_back([&]() {
-            for (int i = 0; i < kItersPerThread; ++i) {
-                stm::atomic_run([&]() {
-                    counter += 1;
-                });
-            }
-        });
-    }
-
-    for (auto& th : threads) th.join();
-
-    int final_val = 0;
-    stm::atomic_run([&]() { final_val = counter.load(); });
-    assert(final_val == kNumThreads * kItersPerThread);
-    std::cout << "[PASS] test_shared_counter (final=" << final_val << ")\n";
-}
-
-// 5. Bank transfers + concurrent auditors (isolation & snapshot consistency)
-void test_bank_transfers() {
-    constexpr int kNumAccounts = 16;
-    constexpr int kInitialBalance = 1000;
-    constexpr int kExpectedTotal = kNumAccounts * kInitialBalance;
-    constexpr int kTransferThreads = 6;
-    constexpr int kAuditorThreads = 2;
-    constexpr int kTransfersPerThread = 2000;
-
-    std::vector<std::unique_ptr<stm::atomic<int>>> accounts;
-    accounts.reserve(kNumAccounts);
-    for (int i = 0; i < kNumAccounts; ++i) {
-        accounts.push_back(std::make_unique<stm::atomic<int>>(kInitialBalance));
-    }
-
-    std::atomic<bool> done{false};
-    std::vector<std::thread> workers;
-    std::vector<std::thread> auditors;
-
-    // Transfer threads
-    for (int t = 0; t < kTransferThreads; ++t) {
-        workers.emplace_back([&, t]() {
-            std::mt19937 rng(12345 + t);
-            std::uniform_int_distribution<int> acct_dist(0, kNumAccounts - 1);
-            std::uniform_int_distribution<int> amt_dist(1, 50);
-
-            for (int i = 0; i < kTransfersPerThread; ++i) {
-                int from = acct_dist(rng);
-                int to = acct_dist(rng);
-                if (from == to) continue;
-                int amount = amt_dist(rng);
-
-                stm::atomic_run([&]() {
-                    int bal = accounts[from]->load();
-                    if (bal >= amount) {
-                        accounts[from]->store(bal - amount);
-                        accounts[to]->store(accounts[to]->load() + amount);
-                    }
-                });
-            }
-        });
-    }
-
-    // Auditor threads continuously check that total money is conserved
-    for (int a = 0; a < kAuditorThreads; ++a) {
-        auditors.emplace_back([&]() {
-            while (!done.load(std::memory_order_relaxed)) {
-                int total = 0;
-                stm::atomic_run([&]() {
-                    total = 0;
-                    for (int i = 0; i < kNumAccounts; ++i) {
-                        total += accounts[i]->load();
-                    }
-                });
-                assert(total == kExpectedTotal);
-            }
-        });
-    }
-
-    for (auto& th : workers) th.join();
-    done.store(true, std::memory_order_relaxed);
-    for (auto& th : auditors) th.join();
-
-    // Final audit
-    int final_total = 0;
-    stm::atomic_run([&]() {
-        for (int i = 0; i < kNumAccounts; ++i) {
-            final_total += accounts[i]->load();
+        } catch (const ForcedAbort&) {
+            caught = true;
         }
-    });
-    assert(final_total == kExpectedTotal);
-    std::cout << "[PASS] test_bank_transfers (total=" << final_total << ")\n";
-}
-
-// 6. Disjoint + overlapping swaps (tests multi-variable write sets & lock release)
-void test_concurrent_swaps() {
-    constexpr int kSize = 8;
-    constexpr int kNumThreads = 8;
-    constexpr int kIters = 3000;
-
-    std::vector<std::unique_ptr<stm::atomic<int>>> arr;
-    for (int i = 0; i < kSize; ++i) {
-        arr.push_back(std::make_unique<stm::atomic<int>>(i));
-    }
-
-    std::vector<std::thread> threads;
-    for (int t = 0; t < kNumThreads; ++t) {
-        threads.emplace_back([&, t]() {
-            std::mt19937 rng(999 + t);
-            std::uniform_int_distribution<int> dist(0, kSize - 1);
-            for (int i = 0; i < kIters; ++i) {
-                int a = dist(rng);
-                int b = dist(rng);
-                if (a == b) continue;
-                stm::atomic_run([&]() {
-                    int va = arr[a]->load();
-                    int vb = arr[b]->load();
-                    arr[a]->store(vb);
-                    arr[b]->store(va);
-                });
-            }
+        int fx = 0, fy = 0;
+        stm::atomic_run<S>([&]() {
+            fx = x.load();
+            fy = y.load();
         });
+        check(caught && fx == 100 && fy == 200, name + ": rollback on exception");
     }
 
-    for (auto& th : threads) th.join();
-
-    // Verify the array is still a permutation of 0..kSize-1
-    std::vector<bool> seen(kSize, false);
-    stm::atomic_run([&]() {
-        for (int i = 0; i < kSize; ++i) {
-            int v = arr[i]->load();
-            assert(v >= 0 && v < kSize);
-            assert(!seen[v]);
-            seen[v] = true;
+    // 4. API guards (outside transaction & nested transaction)
+    {
+        stm::atomic<int, S> x{5};
+        bool threw_load = false, threw_store = false, threw_nested = false;
+        try {
+            (void)x.load();
+        } catch (const std::logic_error&) {
+            threw_load = true;
         }
-    });
-    std::cout << "[PASS] test_concurrent_swaps\n";
+        try {
+            x.store(6);
+        } catch (const std::logic_error&) {
+            threw_store = true;
+        }
+        try {
+            stm::atomic_run<S>([&]() {
+                stm::atomic_run<S>([&]() { x.store(7); });
+            });
+        } catch (const std::logic_error&) {
+            threw_nested = true;
+        }
+        check(threw_load && threw_store && threw_nested, name + ": API guard errors");
+    }
+
+    // 5. Multi-threaded bank conservation invariant
+    {
+        constexpr int kThreads = 8;
+        constexpr int kAccounts = 16;
+        constexpr int kInitial = 1000;
+        constexpr int kTransfers = 5000;
+
+        std::vector<std::unique_ptr<stm::atomic<std::int64_t, S>>> acct;
+        for (int i = 0; i < kAccounts; ++i) {
+            acct.push_back(std::make_unique<stm::atomic<std::int64_t, S>>(kInitial));
+        }
+
+        std::vector<std::thread> threads;
+        for (int t = 0; t < kThreads; ++t) {
+            threads.emplace_back([&, t]() {
+                std::uint64_t rng = 0x123456789abcdef0ULL ^ (static_cast<std::uint64_t>(t + 1) * 997);
+                for (int i = 0; i < kTransfers; ++i) {
+                    int a = static_cast<int>(next_rand(rng) % kAccounts);
+                    int b = static_cast<int>(next_rand(rng) % kAccounts);
+                    if (a == b) b = (b + 1) % kAccounts;
+                    stm::atomic_run<S>([&]() {
+                        std::int64_t va = acct[a]->load();
+                        std::int64_t vb = acct[b]->load();
+                        acct[a]->store(va - 1);
+                        acct[b]->store(vb + 1);
+                    });
+                }
+            });
+        }
+        for (auto& th : threads) th.join();
+
+        std::int64_t sum = 0;
+        for (int i = 0; i < kAccounts; ++i) {
+            stm::atomic_run<S>([&]() { sum += acct[i]->load(); });
+        }
+        check(sum == static_cast<std::int64_t>(kAccounts) * kInitial,
+              name + ": bank conservation");
+    }
+
+    // 6. Multi-threaded counter exactness
+    {
+        constexpr int kThreads = 8;
+        constexpr int kCounters = 4;
+        constexpr int kOps = 5000;
+
+        std::vector<std::unique_ptr<stm::atomic<std::int64_t, S>>> counters;
+        for (int i = 0; i < kCounters; ++i) {
+            counters.push_back(std::make_unique<stm::atomic<std::int64_t, S>>(0));
+        }
+
+        std::vector<std::thread> threads;
+        for (int t = 0; t < kThreads; ++t) {
+            threads.emplace_back([&, t]() {
+                std::uint64_t rng = 0xfedcba9876543210ULL ^ (static_cast<std::uint64_t>(t + 1) * 131);
+                for (int i = 0; i < kOps; ++i) {
+                    int a = static_cast<int>(next_rand(rng) % kCounters);
+                    int b = (a + 1) % kCounters;
+                    stm::atomic_run<S>([&]() {
+                        counters[a]->store(counters[a]->load() + 1);
+                        counters[b]->store(counters[b]->load() + 1);
+                    });
+                }
+            });
+        }
+        for (auto& th : threads) th.join();
+
+        std::int64_t total = 0;
+        for (int i = 0; i < kCounters; ++i) {
+            stm::atomic_run<S>([&]() { total += counters[i]->load(); });
+        }
+        check(total == static_cast<std::int64_t>(kThreads) * kOps * 2,
+              name + ": counter exactness");
+    }
+
+    // 7. Snapshot consistency & no speculative dirty reads on abort (ABA stress test)
+    {
+        constexpr int kWriters = 4;
+        constexpr int kReaders = 4;
+        constexpr int kIters = 10000;
+
+        stm::atomic<std::int64_t, S> a{0};
+        stm::atomic<std::int64_t, S> b{0};
+        std::atomic<bool> done{false};
+        std::atomic<bool> violation{false};
+
+        std::vector<std::thread> readers;
+        for (int r = 0; r < kReaders; ++r) {
+            readers.emplace_back([&]() {
+                while (!done.load(std::memory_order_acquire)) {
+                    std::int64_t va = 0, vb = 0;
+                    stm::atomic_run<S>([&]() {
+                        va = a.load();
+                        vb = b.load();
+                    });
+                    if (va != vb || va < 0 || vb < 0) {
+                        violation.store(true, std::memory_order_relaxed);
+                    }
+                }
+            });
+        }
+
+        std::vector<std::thread> writers;
+        for (int w = 0; w < kWriters; ++w) {
+            writers.emplace_back([&, w]() {
+                for (int i = 1; i <= kIters; ++i) {
+                    if (i % 2 == 0) {
+                        // Speculatively write negative sentinels, then abort via exception.
+                        try {
+                            stm::atomic_run<S>([&]() {
+                                a.store(-999);
+                                b.store(-999);
+                                throw ForcedAbort{};
+                            });
+                        } catch (const ForcedAbort&) {
+                        }
+                    } else {
+                        std::int64_t v = static_cast<std::int64_t>(w) * kIters + i;
+                        stm::atomic_run<S>([&]() {
+                            a.store(v);
+                            b.store(v);
+                        });
+                    }
+                }
+            });
+        }
+
+        for (auto& w : writers) w.join();
+        done.store(true, std::memory_order_release);
+        for (auto& r : readers) r.join();
+
+        check(!violation.load(), name + ": snapshot consistency / no dirty reads");
+    }
+
+    std::cout << "PASS: " << name << " (all 7 tests)\n";
 }
+
+}  // namespace
 
 int main() {
-    test_single_threaded_ryow();
-    test_api_guardrails();
-    test_exception_rollback();
-    test_shared_counter();
-    test_bank_transfers();
-    test_concurrent_swaps();
-    std::cout << "All correctness tests passed!\n";
+    run_suite<stm::Strategy::TL2>("TL2");
+    run_suite<stm::Strategy::OSTM>("OSTM");
+    run_suite<stm::Strategy::EagerOpt>("EagerOpt");
+    run_suite<stm::Strategy::EagerPess>("EagerPess");
+    std::cout << "All STM strategy correctness tests passed.\n";
     return 0;
 }

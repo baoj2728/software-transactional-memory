@@ -177,7 +177,7 @@ void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) 
         for (auto& entry : write_set_) {
             if (entry.target == &variable) {
                 if constexpr (S == Strategy::EagerOpt) {
-                    variable.value_.store(value, std::memory_order_relaxed);
+                    variable.value_.store(value, std::memory_order_release);
                 } else {
                     entry.buffered_value = value;
                     entry.publish = [&variable, value]() noexcept {
@@ -204,7 +204,7 @@ void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) 
             }
             if (!variable.version_lock_.compare_exchange_strong(
                     expected, expected | 1ULL,
-                    std::memory_order_acquire, std::memory_order_relaxed)) {
+                    std::memory_order_acq_rel, std::memory_order_relaxed)) {
                 throw detail::TransactionConflict{};
             }
 
@@ -226,7 +226,8 @@ void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) 
                     },
                     true
                 });
-                variable.value_.store(value, std::memory_order_relaxed);
+                // Release store orders the lock-bit CAS before this speculative write on ARM64.
+                variable.value_.store(value, std::memory_order_release);
             }
         }
     }

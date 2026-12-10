@@ -31,6 +31,8 @@ inline void backoff(std::uint32_t aborts) noexcept {
     for (std::uint32_t i = 0; i < spins; ++i) {
 #if defined(__x86_64__) || defined(_M_X64)
         __builtin_ia32_pause();
+#elif defined(__aarch64__) || defined(_M_ARM64)
+        __asm__ __volatile__("yield");
 #endif
     }
 }

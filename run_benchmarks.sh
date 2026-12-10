@@ -1,61 +1,57 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Rebuild first in case benchmarks.cpp was just updated
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release
 
 BIN="./build-release/benchmarks"
-OUT="results.csv"
+OUT="results_final.csv"
+MODES=("tl2" "ostm" "eager_opt" "eager_pess" "coarse" "fine")
+TRIALS=5
 
-echo "sweep,workload,mode,threads,objects,tx_size,read_pct,elapsed_ms,kops_s,abort_pct" > "$OUT"
+echo "sweep,workload,mode,threads,objects,tx_size,read_pct,trial,elapsed_ms,kops_s,abort_pct" > "$OUT"
 
 run_case() {
-    local sweep="$1" workload="$2" mode="$3" threads="$4" objects="$5" tx_size="$6" read_pct="$7"
-    local line
-    line=$("$BIN" --workload "$workload" --mode "$mode" --threads "$threads" \
-                  --objects "$objects" --tx-size "$tx_size" --read-pct "$read_pct" --csv)
-    echo "${sweep},${line}" >> "$OUT"
-    printf "%-14s | %-7s | %-6s | t=%-2s obj=%-4s tx=%-2s r=%-3s%% | %8s ms | %10s kops/s | abort=%5s%%\n" \
-        "$sweep" "$workload" "$mode" "$threads" "$objects" "$tx_size" "$read_pct" \
-        "$(echo "$line" | cut -d, -f7)" \
-        "$(echo "$line" | cut -d, -f8)" \
-        "$(echo "$line" | cut -d, -f9)"
+    local sweep=$1 workload=$2 threads=$3 objects=$4 tx_size=$5 read_pct=$6
+    local ops=200000
+    if (( tx_size >= 8 )); then
+        ops=50000
+    fi
+    for trial in $(seq 1 "$TRIALS"); do
+        for mode in "${MODES[@]}"; do
+            "$BIN" --sweep "$sweep" --workload "$workload" --mode "$mode" \
+                   --threads "$threads" --objects "$objects" \
+                   --tx-size "$tx_size" --read-pct "$read_pct" \
+                   --ops "$ops" --trial "$trial" | tee -a "$OUT"
+        done
+    done
 }
 
-echo "=== Sweep 1: Contention (varying --objects at 8 threads, tx=2, read=20%) ==="
+# 1. Contention sweep (bank & counter)
 for wl in bank counter; do
     for obj in 4 16 64 256 1024; do
-        for m in stm coarse fine; do
-            run_case "contention" "$wl" "$m" 8 "$obj" 2 20
-        done
+        run_case contention "$wl" 8 "$obj" 2 20
     done
 done
 
-echo ""
-echo "=== Sweep 2: Read/Write Ratio (varying --read-pct at 8 threads, obj=64, tx=2) ==="
+# 2. Read-ratio sweep
 for r in 0 20 50 80 95; do
-    for m in stm coarse fine; do
-        run_case "read_ratio" "bank" "$m" 8 64 2 "$r"
-    done
+    run_case read_ratio bank 8 64 2 "$r"
 done
 
-echo ""
-echo "=== Sweep 3: Transaction Size (varying --tx-size at 8 threads, obj=64, read=20%) ==="
+# 3. Transaction size sweep
 for tx in 2 4 8 16; do
-    for m in stm coarse fine; do
-        run_case "tx_size" "bank" "$m" 8 64 "$tx" 20
-    done
+    run_case tx_size bank 8 64 "$tx" 20
 done
 
-echo ""
-echo "=== Sweep 4: Thread Scaling (1, 2, 4, 8 threads at low vs high contention) ==="
-for obj in 256 8; do
-    for t in 1 2 4 8; do
-        for m in stm coarse fine; do
-            run_case "scale_obj${obj}" "bank" "$m" "$t" "$obj" 2 20
-        done
-    done
+# 4. Thread scaling (low contention: 256 objects)
+for t in 1 2 4 8; do
+    run_case scale_obj256 bank "$t" 256 2 20
 done
 
-echo ""
-echo "Saved all results to $OUT"
+# 5. Thread scaling (high contention: 8 objects)
+for t in 1 2 4 8; do
+    run_case scale_obj8 bank "$t" 8 2 20
+done
+
+echo "Saved to $OUT"

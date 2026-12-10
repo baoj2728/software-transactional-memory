@@ -139,6 +139,26 @@ void TransactionContext<S>::abort() noexcept {
         for (const auto* address : read_set_) {
             address->rw_lock_.fetch_sub(1, std::memory_order_release);
         }
+    } else if constexpr (S == Strategy::EagerOpt) {
+        // Advance version on abort so concurrent optimistic readers cannot pass
+        // before == after validation after observing a rolled-back speculative write.
+        bool any_locked = false;
+        for (const auto& value : write_set_) {
+            if (value.lock_acquired) {
+                any_locked = true;
+                break;
+            }
+        }
+        if (any_locked) {
+            const std::uint64_t abort_version =
+                global_version_clock().fetch_add(1, std::memory_order_acq_rel) + 1;
+            for (auto& value : write_set_) {
+                if (value.lock_acquired) {
+                    value.lock_acquired = false;
+                    value.target->version_lock_.store(abort_version << 1, std::memory_order_release);
+                }
+            }
+        }
     } else {
         for (auto& value : write_set_) {
             if (value.lock_acquired) {

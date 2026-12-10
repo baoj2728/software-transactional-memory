@@ -142,8 +142,7 @@ void run_suite(const std::string& name) {
         for (int i = 0; i < kAccounts; ++i) {
             stm::atomic_run<S>([&]() { sum += acct[i]->load(); });
         }
-        check(sum == static_cast<std::int64_t>(kAccounts) * kInitial,
-              name + ": bank conservation");
+        check(sum == static_cast<std::int64_t>(kAccounts) * kInitial, name + ": bank conservation");
     }
 
     // 6. Multi-threaded counter exactness
@@ -177,8 +176,7 @@ void run_suite(const std::string& name) {
         for (int i = 0; i < kCounters; ++i) {
             stm::atomic_run<S>([&]() { total += counters[i]->load(); });
         }
-        check(total == static_cast<std::int64_t>(kThreads) * kOps * 2,
-              name + ": counter exactness");
+        check(total == static_cast<std::int64_t>(kThreads) * kOps * 2, name + ": counter exactness");
     }
 
     // 7. Snapshot consistency & no speculative dirty reads on abort (ABA stress test)

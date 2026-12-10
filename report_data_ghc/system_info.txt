@@ -1,0 +1,26 @@
+=== HOST & UPTIME ===
+ghc77.ghc.andrew.cmu.edu
+ 03:50:31 up 21:04,  3 users,  load average: 0.01, 0.03, 0.00
+=== CPU ===
+CPU(s):                               8
+Model name:                           Intel(R) Core(TM) i7-9700 CPU @ 3.00GHz
+Thread(s) per core:                   1
+Core(s) per socket:                   8
+Socket(s):                            1
+CPU(s) scaling MHz:                   77%
+CPU max MHz:                          4700.0000
+CPU min MHz:                          800.0000
+L1d cache:                            256 KiB (8 instances)
+L1i cache:                            256 KiB (8 instances)
+L2 cache:                             2 MiB (8 instances)
+L3 cache:                             12 MiB (1 instance)
+NUMA node0 CPU(s):                    0-7
+Vulnerability L1tf:                   Not affected
+=== MEMORY ===
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       1.3Gi       5.3Gi        49Mi       9.2Gi        14Gi
+Swap:          4.0Gi          0B       4.0Gi
+=== OS & COMPILER ===
+Linux 6.8.0-87-generic
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0
+cmake version 3.28.3

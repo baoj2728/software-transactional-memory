@@ -1,0 +1,5 @@
+PASS: TL2 (all 7 tests)
+PASS: OSTM (all 7 tests)
+PASS: EagerOpt (all 7 tests)
+PASS: EagerPess (all 7 tests)
+All STM strategy correctness tests passed.

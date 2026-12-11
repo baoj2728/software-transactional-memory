@@ -77,8 +77,7 @@ T detail::TransactionContext<S>::read(const stm::atomic<T, S>& variable) {
     if constexpr (S == Strategy::EagerPess) {
         // Pessimistic read: hold a shared (reader) lock until commit/abort.
 
-        // Already written or read-locked by us: the value in memory is ours
-        // (or protected by our lock), so read it directly.
+        // Already written or read-locked by us, read it directly
         for (const auto& entry : write_set_) {
             if (entry.target == &variable) {
                 return variable.value_.load(std::memory_order_relaxed);
@@ -104,7 +103,7 @@ T detail::TransactionContext<S>::read(const stm::atomic<T, S>& variable) {
         }
         return variable.value_.load(std::memory_order_relaxed);
     } else {
-        // Optimistic read (TL2, OSTM, EagerOpt): read without locking, then
+        // Optimistic read (TL2, OSTM, EagerOpt), read without locking, then
         // check the version to make sure the value is consistent.
 
         // Read-your-own-writes. Lazy strategies return the buffered value;
@@ -119,20 +118,17 @@ T detail::TransactionContext<S>::read(const stm::atomic<T, S>& variable) {
             }
         }
 
-        // Seqlock-style read: sample the lock word, read the value, sample the
+        // Seqlock-style read, sample the lock word, read the value, sample the
         // lock word again. If the word was unlocked and unchanged, nobody wrote
         // the value in between.
         uint64_t before = variable.version_lock_.load(std::memory_order_acquire);
 
-        // Locked: a writer is publishing (or, for EagerOpt, has a speculative
-        // value in place). Abort rather than read a value that may change.
+        // Locked
         if (before & 1ULL) {
             throw detail::TransactionConflict{};
         }
 
-        // Committed after we started: reading it could mix old and new
-        // snapshots, so abort (this is what keeps every attempt consistent,
-        // even before commit-time validation).
+        // Committed after we started
         if ((before >> 1) > start_version_) {
             throw detail::TransactionConflict{};
         }
@@ -169,10 +165,10 @@ template <Strategy S>
 template <typename T>
 void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) {
     if constexpr (S == Strategy::EagerPess) {
-        // Pessimistic, eager write: take the exclusive lock, log the old value,
+        // Pessimistic, eager write, take the exclusive lock, log the old value,
         // write in place.
 
-        // Already hold the write lock (and an undo entry): just overwrite.
+        // Already hold the write lock (and an undo entry) just overwrite.
         for (auto& entry : write_set_) {
             if (entry.target == &variable) {
                 variable.value_.store(value, std::memory_order_relaxed);
@@ -200,7 +196,7 @@ void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) 
             }
         }
 
-        // Otherwise acquire the write lock: only possible if nobody holds it.
+        // Otherwise acquire the write lock
         if (!upgraded) {
             std::int32_t expected = 0;
             if (!variable.rw_lock_.compare_exchange_strong(
@@ -238,7 +234,7 @@ void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) 
         }
 
         if constexpr (S == Strategy::TL2) {
-            // TL2: buffer only. No lock until commit, so other transactions can
+            // TL2 buffer only. No lock until commit, so other transactions can
             // keep reading and writing this variable meanwhile.
             write_set_.push_back(detail::PendingWrite<S>{
                 &variable,
@@ -249,7 +245,7 @@ void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) 
                 false
             });
         } else {
-            // OSTM / EagerOpt: encounter-time locking. Set the lock bit now and
+            // OSTM / EagerOpt, encounter-time locking. Set the lock bit now and
             // hold it until commit/abort; if another writer has it, abort
             // immediately rather than wait.
             uint64_t expected = variable.version_lock_.load(std::memory_order_relaxed);
@@ -263,7 +259,7 @@ void detail::TransactionContext<S>::write(stm::atomic<T, S>& variable, T value) 
             }
 
             if constexpr (S == Strategy::OSTM) {
-                // Locked, but still lazy: buffer the value until commit.
+                // Buffer the value until commit.
                 write_set_.push_back(detail::PendingWrite<S>{
                     &variable,
                     std::any(value),

@@ -13,5 +13,5 @@ traditional locking methods on multicore CPUs.
 ## Project Pages
 
 - [Project Proposal](proposal.html)
-- [Milestone Report](milestone.html)
+- [Milestone Report](milestone.pdf)
 - [Final Report](15418_Final_Project_report.pdf)

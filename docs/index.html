@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software Transactional Memory Strategies in C++ | 15-418 Final Project</title>
+<meta name="description" content="Design and comparative evaluation of four software transactional memory protocols (TL2, OSTM, EagerOpt, EagerPess) in C++17, benchmarked against lock baselines on an 8-core CPU.">
+<style>
+  :root {
+    --ink: #191919; --muted: #555; --rule: #d9d9d9; --navy: #1e3a5f; --band: #dde6f2;
+    --tl2: #287db7; --ostm: #35a335; --eopt: #fe851a; --epess: #d83334; --fine: #996fc0; --coarse: #7f7f7f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: #fff; }
+  header { background: var(--band); padding: 48px 24px 32px; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 24px; }
+  header .wrap { padding: 0; }
+  h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 12px; }
+  .byline { margin: 0; font-size: 1.05rem; }
+  .meta { margin: 4px 0 0; color: var(--muted); }
+  nav.links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  nav.links a { display: inline-block; padding: 7px 14px; border: 1.5px solid var(--navy); border-radius: 6px; color: var(--navy); text-decoration: none; font-weight: 600; font-size: 0.95rem; background: #fff; }
+  nav.links a.primary { background: var(--navy); color: #fff; }
+  nav.links a:hover { opacity: 0.85; }
+  main { padding: 8px 0 64px; }
+  h2 { font-size: 1.5rem; margin: 48px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--navy); }
+  h3 { font-size: 1.15rem; margin: 28px 0 6px; }
+  p { margin: 10px 0; }
+  a { color: var(--tl2); }
+  figure { margin: 22px 0; }
+  figure img { width: 100%; height: auto; display: block; border: 1px solid var(--rule); border-radius: 4px; }
+  figure.narrow img { max-width: 520px; margin: 0 auto; }
+  figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 6px; }
+  table { border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 600; font-style: italic; color: var(--muted); border-bottom: 2px solid var(--navy); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 7px; vertical-align: baseline; }
+  .tl2 { background: var(--tl2); } .ostm { background: var(--ostm); } .eopt { background: var(--eopt); }
+  .epess { background: var(--epess); } .fine { background: var(--fine); } .coarse { background: var(--coarse); }
+  ul.findings { padding-left: 20px; }
+  ul.findings li { margin: 8px 0; }
+  .callout { background: #f4f7fb; border-radius: 6px; padding: 14px 18px; margin: 18px 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 720px) { .two { grid-template-columns: 1fr; } h1 { font-size: 1.6rem; } }
+  footer { border-top: 1px solid var(--rule); padding: 24px 0 40px; color: var(--muted); font-size: 0.9rem; }
+  ol.refs { padding-left: 22px; font-size: 0.93rem; }
+  ol.refs li { margin: 6px 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; background: #f2f2f2; padding: 1px 5px; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Design and Comparative Evaluation of Software Transactional Memory Strategies in C++</h1>
+    <p class="byline">Dylan Bao (jiayuanb) &middot; Samuel Zhang (samuelz2)</p>
+    <p class="meta">15-418/618 Parallel Computer Architecture and Programming &middot; Carnegie Mellon University &middot; Fall 2026</p>
+    <nav class="links" aria-label="Project documents">
+      <a class="primary" href="15418_Final_Project_report.pdf">Final report (PDF)</a>
+      <a href="figures/poster.png">Poster</a>
+      <a href="proposal.html">Proposal</a>
+      <a href="milestone.pdf">Milestone</a>
+      <a href="https://github.com/baoj2728/software-transactional-memory">Code on GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+<h2 id="summary">Summary</h2>
+<p>We designed, implemented, and evaluated a C++17 software transactional memory (STM) library supporting four concurrency-control protocols: <strong>TL2</strong> (lazy versioning, optimistic reads and writes), <strong>OSTM</strong> (lazy versioning, optimistic reads, pessimistic writes), <strong>EagerOpt</strong> (eager versioning, optimistic reads, pessimistic writes), and <strong>EagerPess</strong> (eager versioning, pessimistic reads and writes). The deliverables are the standalone library, a correctness and stress-testing suite, and a multi-threaded benchmark harness comparing all four protocols against coarse-grained and fine-grained mutex baselines on an 8-core CMU GHC machine.</p>
+<div class="callout">
+  <strong>Main result:</strong> no single STM protocol is universally optimal. Commit-time optimistic locking (TL2) is best under high contention and read-heavy workloads, while eager pessimistic locking (EagerPess) avoids global-clock contention and leads under low-contention writes. Each design balances metadata synchronization, lock-hold time, and rollback cost differently.
+</div>
+
+<h2 id="background">Background</h2>
+<p>Shared-memory programs traditionally rely on mutual-exclusion locks, which force a trade-off. Coarse-grained locking is simple to reason about but serializes independent operations and limits multi-core scaling. Fine-grained locking improves concurrency but introduces deadlock hazards, requires a strict global lock order, and does not compose across software abstractions. Transactional memory, proposed in hardware by Herlihy and Moss and extended to software by Shavit and Touitou, lets programmers wrap critical sections in atomic transactions that execute optimistically in parallel and roll back automatically on conflict.</p>
+<figure class="narrow">
+  <img src="figures/fig1_tree.png" alt="A tree in which two transactions both read ancestors 1 and 2 and write disjoint leaves 3 and 4." loading="lazy">
+  <figcaption>Two concurrent transactions traverse shared ancestors (nodes 1 and 2) to update disjoint leaves (3 and 4). STM runs both speculatively in parallel, without a global lock's serialization or fine-grained locking's deadlock risk. Adapted from 15-418/618 lecture slides.</figcaption>
+</figure>
+<p>Practical STM runtimes differ along three axes: <strong>versioning</strong> (buffering writes lazily until commit vs. updating memory eagerly in place with an undo log), <strong>read conflict detection</strong> (optimistic version validation vs. pessimistic shared reader locks), and <strong>write conflict detection</strong> (optimistic commit-time locking vs. pessimistic locking on first access). Our four protocols span this space:</p>
+<table>
+  <thead><tr><th>Protocol</th><th>Versioning</th><th>Read conflicts</th><th>Write conflicts</th><th>Read&ndash;write conflict loser</th></tr></thead>
+  <tbody>
+    <tr><td><span class="swatch tl2"></span>TL2 [1]</td><td>Lazy (buffer)</td><td>Optimistic</td><td>Optimistic</td><td>Reader, at commit</td></tr>
+    <tr><td><span class="swatch ostm"></span>OSTM [2]</td><td>Lazy (buffer)</td><td>Optimistic</td><td>Pessimistic</td><td>Reader, at read or commit</td></tr>
+    <tr><td><span class="swatch eopt"></span>EagerOpt</td><td>Eager (undo log)</td><td>Optimistic</td><td>Pessimistic</td><td>Reader, at read or commit</td></tr>
+    <tr><td><span class="swatch epess"></span>EagerPess</td><td>Eager (undo log)</td><td>Pessimistic</td><td>Pessimistic</td><td>Second arriver</td></tr>
+  </tbody>
+</table>
+<p>We evaluate two canonical transactional workloads with irregular, data-dependent access patterns: a <strong>bank transfer</strong> benchmark (atomically debit half of the selected accounts and credit the other half, preserving the global balance) and a <strong>multi-counter</strong> benchmark (atomically increment every selected counter). Available concurrency depends on transaction size relative to object count, the fraction of read-only transactions, and the cache-coherence traffic generated by synchronization metadata.</p>
+
+<h2 id="approach">Approach</h2>
+<h3>Library design</h3>
+<p>Shared data lives in <code>stm::atomic&lt;T, S&gt;</code>, whose <code>load()</code> and <code>store()</code> are routed to the calling thread's active transaction; <code>stm::atomic_run&lt;S&gt;(fn)</code> runs <code>fn</code> as a transaction and retries it until it commits. The protocol <code>S</code> is a compile-time template parameter, and every protocol branch uses <code>if constexpr</code>, so the compiler emits four specialized code paths with no run-time dispatch; per-object metadata is specialized too (an 8-byte version lock for optimistic-read protocols, a 4-byte reader&ndash;writer lock for EagerPess). Each OS thread owns one reusable <code>thread_local</code> transaction context holding its read set, write set, and undo log, so bookkeeping stays in that core's private cache. Cores interact only through atomic CAS and fetch-add on per-object locks and the global version clock.</p>
+<div class="two">
+  <figure>
+    <img src="figures/fig2_atomic_run_flow.png" alt="Flowchart of atomic_run: begin and snapshot the clock, reject nested transactions, execute the body, abort and roll back with backoff on conflict or exception, commit by locking, validating, publishing and releasing, retry on failed validation, then reset the context and return." loading="lazy">
+    <figcaption>Control flow of a transaction through <code>atomic_run()</code> (TL2 commit phase shown).</figcaption>
+  </figure>
+  <div>
+    <h3 style="margin-top:22px">Protocol mechanics</h3>
+    <p><strong>TL2</strong> snapshots the global version clock at begin, validates reads seqlock-style, buffers writes, and at commit locks the write set, increments the clock once, validates the read set, publishes, and unlocks with the new version.</p>
+    <p><strong>OSTM</strong> keeps TL2's optimistic reads and write buffer but locks on first write, aborting immediately if another writer holds the lock (deadlock-free).</p>
+    <p><strong>EagerOpt</strong> also locks on first write but writes in place with an undo log; an abort replays the log in reverse and releases locks with a new version so readers cannot observe a rolled-back value.</p>
+    <p><strong>EagerPess</strong> drops the global clock and commit-time validation: per-object reader&ndash;writer locks make reaching commit a guarantee of success.</p>
+  </div>
+</div>
+<figure class="narrow">
+  <img src="figures/fig3_lock_timeline.png" alt="Timeline: transaction T1 holds a write lock until commit; transaction T2 requests a read lock and waits until T1 commits." loading="lazy">
+  <figcaption>A read&ndash;write conflict under pessimistic locking: T1 holds its write lock until commit, so T2 stalls on its read lock until T1 releases it.</figcaption>
+</figure>
+<h3>Optimizations</h3>
+<p>Four profiling-driven iterations shaped the final library: reusing a <code>thread_local</code> context backed by flat vectors instead of per-transaction hash maps; contention-aware randomized exponential backoff with a yield fallback; moving protocol selection from a run-time enum to compile-time templates, which recovered a 6&ndash;7% TL2 regression; and relaxing atomics from sequentially consistent to acquire/release ordering, avoiding unnecessary fences on x86. Hash-based read/write sets, pure spin backoff, unconditional cache-line padding, and per-read revalidation were tried and reverted.</p>
+<h3>Correctness</h3>
+<p>Every protocol passes tests for basic arithmetic, read-your-own-writes, exception-triggered rollback (reverse-order undo), API guards against nested and out-of-transaction access, 8-thread bank conservation and counter exactness, and a snapshot-consistency stress test in which readers must never observe torn or rolled-back values. All four protocols run clean under ThreadSanitizer with zero data races, and every benchmark run verifies its final totals.</p>
+
+<h2 id="setup">Experimental setup</h2>
+<p>All benchmarks ran on ghc77 (Intel Core i7-9700, 8 cores, Ubuntu 24.04, g++ 13.3, <code>-O3</code>). We compare six modes: the four STM protocols, a global-mutex baseline (<span class="swatch coarse"></span>coarse), and a per-object-mutex baseline acquiring locks in sorted order (<span class="swatch fine"></span>fine). Each trial commits 50,000 transactions per thread; we report the 5-trial median throughput and abort rate, with error bars of &plusmn;1 standard deviation. Five sweeps cover 29 configurations (870 runs):</p>
+<table>
+  <thead><tr><th>Sweep</th><th class="num">Threads</th><th class="num">Objects</th><th class="num">Tx size</th><th class="num">Read-only</th></tr></thead>
+  <tbody>
+    <tr><td>Contention (bank and counter)</td><td class="num">8</td><td class="num">4&ndash;1,024</td><td class="num">2</td><td class="num">20%, 0%</td></tr>
+    <tr><td>Read ratio</td><td class="num">8</td><td class="num">256</td><td class="num">2</td><td class="num">0&ndash;95%</td></tr>
+    <tr><td>Transaction size</td><td class="num">8</td><td class="num">256</td><td class="num">2&ndash;16</td><td class="num">20%</td></tr>
+    <tr><td>Low-contention thread scaling</td><td class="num">1&ndash;16</td><td class="num">256</td><td class="num">2</td><td class="num">20%</td></tr>
+    <tr><td>High-contention thread scaling</td><td class="num">1&ndash;16</td><td class="num">8</td><td class="num">2</td><td class="num">20%</td></tr>
+  </tbody>
+</table>
+
+<h2 id="results">Results</h2>
+<figure>
+  <img src="figures/fig4_throughput.png" alt="Six throughput panels: (a) and (b) contention sweeps, (c) read-ratio sweep, (d) transaction-size sweep, (e) low-contention thread scaling, (f) high-contention thread scaling, each comparing TL2, OSTM, EagerOpt, EagerPess, fine-grained and coarse-grained locks." loading="lazy">
+  <figcaption>Throughput (Mops/s, millions of committed transactions per second) across all sweeps. Medians of 5 trials; error bars show &plusmn;1 standard deviation.</figcaption>
+</figure>
+<table>
+  <thead><tr><th>Mode</th><th class="num">Geomean (kops/s)</th><th class="num">Max (kops/s)</th><th class="num">Fastest STM</th><th class="num">Fastest overall</th></tr></thead>
+  <tbody>
+    <tr><td><span class="swatch tl2"></span>TL2</td><td class="num">15,606.8</td><td class="num">79,828.4</td><td class="num">15 / 29</td><td class="num">13 / 29</td></tr>
+    <tr><td><span class="swatch ostm"></span>OSTM</td><td class="num">12,370.2</td><td class="num">75,848.2</td><td class="num">0 / 29</td><td class="num">0 / 29</td></tr>
+    <tr><td><span class="swatch eopt"></span>EagerOpt</td><td class="num">11,482.7</td><td class="num">77,552.6</td><td class="num">1 / 29</td><td class="num">0 / 29</td></tr>
+    <tr><td><span class="swatch epess"></span>EagerPess</td><td class="num">10,545.6</td><td class="num">52,091.4</td><td class="num">13 / 29</td><td class="num">2 / 29</td></tr>
+    <tr><td><span class="swatch coarse"></span>Coarse lock</td><td class="num">6,963.9</td><td class="num">28,636.6</td><td class="num">&mdash;</td><td class="num">3 / 29</td></tr>
+    <tr><td><span class="swatch fine"></span>Fine locks</td><td class="num">15,085.9</td><td class="num">49,736.4</td><td class="num">&mdash;</td><td class="num">11 / 29</td></tr>
+  </tbody>
+</table>
+<ul class="findings">
+  <li><strong>High contention favors TL2.</strong> With 4 bank objects TL2 reaches 11,764 kops/s with a 12.1% abort rate, versus 22% for OSTM and EagerOpt and 95% for EagerPess. Holding write locks only during commit keeps lock-hold time short; encounter-time locking holds locks until commit or abort, so conflicts and wasted work grow with transaction size and thread count.</li>
+  <li><strong>Low contention favors EagerPess.</strong> At 1,024 objects EagerPess reaches 52.1 Mops/s versus 25.6 for TL2. TL2, OSTM, and EagerOpt plateau at 23.7&ndash;25.6 Mops/s even with aborts below 2%, because every committing write increments the shared global version clock.</li>
+  <li><strong>Read-heavy workloads favor optimistic reads.</strong> At 95% read-only TL2 reaches 79.8 Mops/s: 1.58&times; EagerPess, 2.02&times; fine locks, and 8.94&times; the coarse lock. Optimistic reads only inspect version metadata, while EagerPess's read locks move cache lines between cores.</li>
+  <li><strong>Versioning matters less than lock timing.</strong> OSTM and EagerOpt, which differ only in versioning, are within 8% in geometric mean. Lazy versioning wins when aborts are frequent: at 16-object transactions OSTM is 3.5&times; EagerOpt, since discarding a buffer is cheaper than replaying an undo log.</li>
+  <li><strong>What limited speedup.</strong> Low-contention 8-thread speedup peaked at 1.74&times; (EagerPess), 1.67&times; (fine), and 1.48&times; (TL2). High contention pushed abort rates to 49&ndash;95%, and 16 threads on 8 cores cut low-contention throughput by 16.5&ndash;37.3% when lock holders were preempted.</li>
+</ul>
+
+<h2 id="conclusion">Conclusion</h2>
+<p>The best STM protocol depends on the workload. TL2 is the strongest under high contention and read-heavy access; EagerPess leads among STMs under low-contention, write-heavy workloads by avoiding read-set validation and global-clock traffic; OSTM and EagerOpt sit between them, with lazy versioning ahead when abort rates are high. Among the baselines, fine-grained locking is strong at low contention, and a single global lock wins single-threaded runs and the largest transactions, where bookkeeping and repeated aborts outweigh speculative parallelism. Across the board, synchronization overhead rather than available parallelism is what limits STM speedup.</p>
+
+<h2 id="poster">Poster</h2>
+<figure>
+  <a href="figures/poster.png"><img src="figures/poster.png" alt="Project poster summarizing background, approach, protocols, experimental setup, results, and conclusions." loading="lazy"></a>
+  <figcaption>Project poster (click for full size).</figcaption>
+</figure>
+
+<h2 id="references">References</h2>
+<ol class="refs">
+  <li>D. Dice, O. Shalev, and N. Shavit. Transactional Locking II. DISC 2006, pp. 194&ndash;208.</li>
+  <li>T. Harris and K. Fraser. Language Support for Lightweight Transactions. OOPSLA 2003, pp. 388&ndash;402.</li>
+  <li>M. Herlihy and J. E. B. Moss. Transactional Memory: Architectural Support for Lock-Free Data Structures. ISCA 1993, pp. 289&ndash;300.</li>
+  <li>N. Shavit and D. Touitou. Software Transactional Memory. PODC 1995, pp. 204&ndash;213.</li>
+  <li>Carnegie Mellon University. 15-418/618 Transactional Memory lecture slides, Fall 2026.</li>
+</ol>
+
+</main>
+
+<footer>
+  <div class="wrap">Dylan Bao and Samuel Zhang &middot; 15-418/618 Final Project, Fall 2026 &middot; <a href="https://github.com/baoj2728/software-transactional-memory">Source code</a></div>
+</footer>
+
+</body>
+</html>

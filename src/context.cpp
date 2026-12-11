@@ -104,9 +104,9 @@ bool TransactionContext<S>::commit() {
             write_set_.empty() ? 0 : global_version_clock().fetch_add(1, std::memory_order_acq_rel) + 1;
 
         // Step 3: validate the read set. Each variable we read must still have
-        // the version we saw, and must not be locked by another transaction
-        // (one we locked ourselves is fine). Otherwise some other transaction
-        // committed or is committing to it, and our reads may be stale.
+        // the version we saw, and must not be locked by another transaction.
+        // Otherwise some other transaction committed or is committing to it, 
+        // and our reads may be stale.
         for (auto& [address, old_version] : read_set_) {
             std::uint64_t state = address->version_lock_.load(std::memory_order_acquire);
             std::uint64_t new_version = state >> 1;
@@ -179,9 +179,6 @@ void TransactionContext<S>::abort() noexcept {
     } else if constexpr (S == Strategy::EagerOpt) {
         // Advance version on abort so concurrent optimistic readers cannot pass
         // before == after validation after observing a rolled-back speculative write.
-        // (This is the ABA fix: without it, the variable would return to the
-        // same version it had before our write, so a reader that saw our
-        // speculative value would still validate.)
         bool any_locked = false;
         for (const auto& value : write_set_) {
             if (value.lock_acquired) {
@@ -200,7 +197,7 @@ void TransactionContext<S>::abort() noexcept {
             }
         }
     } else {
-        // TL2 / OSTM: nothing was published, so just clear the lock bits and
+        // TL2 / OSTM, nothing is published, so just clear the lock bits and
         // keep the old versions.
         for (auto& value : write_set_) {
             if (value.lock_acquired) {
